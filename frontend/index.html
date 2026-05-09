@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NewsVerify – Fake News Detector</title>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Variables ─────────────────────────────────────────── */
+    :root {
+      --bg:        #0d0e0f;
+      --surface:   #141516;
+      --border:    #252729;
+      --text:      #e8e6e3;
+      --muted:     #6b6f73;
+      --accent:    #f5c842;
+      --real:      #3ddc97;
+      --fake:      #ff5858;
+      --real-bg:   rgba(61,220,151,.08);
+      --fake-bg:   rgba(255,88,88,.08);
+    }
+
+    /* ── Reset ─────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'IBM Plex Sans', sans-serif;
+      font-weight: 300;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Noise texture overlay ─────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+      opacity: .6;
+    }
+
+    /* ── Header ────────────────────────────────────────────── */
+    header {
+      position: relative; z-index: 10;
+      border-bottom: 1px solid var(--border);
+      padding: 0 clamp(1.5rem, 5vw, 5rem);
+      display: flex; align-items: center; justify-content: space-between;
+      height: 64px;
+    }
+
+    .logo {
+      font-family: 'Playfair Display', serif;
+      font-weight: 900;
+      font-size: 1.35rem;
+      letter-spacing: -.5px;
+      color: var(--text);
+    }
+    .logo span { color: var(--accent); }
+
+    .badge {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .68rem;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: .2rem .6rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    /* ── Hero ───────────────────────────────────────────────── */
+    .hero {
+      position: relative; z-index: 5;
+      max-width: 860px;
+      margin: clamp(3rem, 8vw, 7rem) auto 0;
+      padding: 0 clamp(1.5rem, 5vw, 2rem);
+      text-align: center;
+    }
+
+    .hero-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 1.2rem;
+      display: flex; align-items: center; justify-content: center; gap: .6rem;
+    }
+    .hero-label::before, .hero-label::after {
+      content: ''; flex: 1; max-width: 60px;
+      height: 1px; background: var(--accent); opacity: .4;
+    }
+
+    .hero h1 {
+      font-family: 'Playfair Display', serif;
+      font-weight: 900;
+      font-size: clamp(2.4rem, 6vw, 4.2rem);
+      line-height: 1.08;
+      letter-spacing: -1px;
+      margin-bottom: 1.4rem;
+    }
+
+    .hero h1 em {
+      font-style: italic;
+      color: var(--accent);
+    }
+
+    .hero p {
+      color: var(--muted);
+      font-size: 1.05rem;
+      line-height: 1.75;
+      max-width: 560px;
+      margin: 0 auto;
+    }
+
+    /* ── Main card ─────────────────────────────────────────── */
+    .card {
+      position: relative; z-index: 5;
+      max-width: 780px;
+      margin: clamp(2.5rem, 5vw, 4rem) auto;
+      padding: 0 clamp(1.5rem, 5vw, 2rem);
+    }
+
+    .card-inner {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: clamp(1.8rem, 4vw, 3rem);
+    }
+
+    .input-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: .8rem;
+      display: block;
+    }
+
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: 'IBM Plex Sans', sans-serif;
+      font-size: .98rem;
+      font-weight: 300;
+      line-height: 1.7;
+      padding: 1.2rem 1.4rem;
+      resize: vertical;
+      min-height: 200px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    textarea::placeholder { color: var(--muted); opacity: .5; }
+    textarea:focus { border-color: var(--accent); }
+
+    .char-count {
+      text-align: right;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .68rem;
+      color: var(--muted);
+      margin-top: .4rem;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1.6rem;
+      flex-wrap: wrap;
+    }
+
+    .btn-analyze {
+      flex: 1;
+      background: var(--accent);
+      color: #0d0e0f;
+      border: none;
+      padding: .95rem 2rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .82rem;
+      font-weight: 500;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: opacity .2s, transform .1s;
+    }
+    .btn-analyze:hover { opacity: .85; }
+    .btn-analyze:active { transform: scale(.98); }
+    .btn-analyze:disabled { opacity: .4; cursor: not-allowed; }
+
+    .btn-clear {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: .95rem 1.6rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .82rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: color .2s, border-color .2s;
+    }
+    .btn-clear:hover { color: var(--text); border-color: var(--muted); }
+
+    /* ── Result panel ──────────────────────────────────────── */
+    #result {
+      margin-top: 2rem;
+      display: none;
+      animation: fadeUp .4s ease both;
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(12px); }
+      to   { opacity: 1; transform: translateY(0);    }
+    }
+
+    .result-verdict {
+      display: flex;
+      align-items: center;
+      gap: 1.2rem;
+      padding: 1.4rem 1.8rem;
+      border-left: 4px solid currentColor;
+      margin-bottom: 1.4rem;
+    }
+    .result-verdict.real { color: var(--real); background: var(--real-bg); }
+    .result-verdict.fake { color: var(--fake); background: var(--fake-bg); }
+
+    .verdict-icon {
+      font-size: 2rem;
+      line-height: 1;
+    }
+
+    .verdict-text h2 {
+      font-family: 'Playfair Display', serif;
+      font-size: 1.6rem;
+      font-weight: 700;
+      line-height: 1.1;
+    }
+    .verdict-text span {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      opacity: .7;
+    }
+
+    /* ── Probability bars ──────────────────────────────────── */
+    .prob-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 500px) { .prob-grid { grid-template-columns: 1fr; } }
+
+    .prob-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 1rem 1.2rem;
+    }
+    .prob-card-label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .7rem;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: .5rem;
+    }
+    .prob-value {
+      font-family: 'Playfair Display', serif;
+      font-size: 2rem;
+      font-weight: 700;
+      line-height: 1;
+      margin-bottom: .6rem;
+    }
+    .prob-card.real .prob-value { color: var(--real); }
+    .prob-card.fake .prob-value { color: var(--fake); }
+
+    .bar-track {
+      height: 4px;
+      background: var(--border);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 2px;
+      transition: width .8s cubic-bezier(.4,0,.2,1);
+    }
+    .prob-card.real .bar-fill { background: var(--real); }
+    .prob-card.fake .bar-fill { background: var(--fake); }
+
+    /* ── Loading spinner ───────────────────────────────────── */
+    #loader {
+      display: none;
+      text-align: center;
+      padding: 2rem;
+      margin-top: 1.5rem;
+      color: var(--muted);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .8rem;
+      letter-spacing: .1em;
+    }
+    .spinner {
+      width: 28px; height: 28px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 0 auto .8rem;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Error ─────────────────────────────────────────────── */
+    #error {
+      display: none;
+      background: rgba(255,88,88,.08);
+      border: 1px solid rgba(255,88,88,.25);
+      padding: 1rem 1.4rem;
+      color: var(--fake);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .82rem;
+      margin-top: 1.5rem;
+    }
+
+    /* ── How it works ──────────────────────────────────────── */
+    .steps {
+      position: relative; z-index: 5;
+      max-width: 780px;
+      margin: 0 auto clamp(3rem, 6vw, 6rem);
+      padding: 0 clamp(1.5rem, 5vw, 2rem);
+    }
+
+    .section-title {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .72rem;
+      letter-spacing: .2em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 2rem;
+      display: flex; align-items: center; gap: .8rem;
+    }
+    .section-title::after {
+      content: ''; flex: 1;
+      height: 1px; background: var(--border);
+    }
+
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+    }
+    .step {
+      background: var(--surface);
+      padding: 1.6rem;
+    }
+    .step-num {
+      font-family: 'Playfair Display', serif;
+      font-size: 2.4rem;
+      font-weight: 900;
+      color: var(--border);
+      line-height: 1;
+      margin-bottom: .8rem;
+    }
+    .step h3 {
+      font-size: .9rem;
+      font-weight: 500;
+      margin-bottom: .4rem;
+    }
+    .step p {
+      font-size: .82rem;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    /* ── Footer ────────────────────────────────────────────── */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 1.4rem clamp(1.5rem, 5vw, 5rem);
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: .8rem;
+      position: relative; z-index: 5;
+    }
+    footer p {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .7rem;
+      color: var(--muted);
+      letter-spacing: .05em;
+    }
+    .status-dot {
+      display: inline-flex; align-items: center; gap: .4rem;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .7rem;
+      color: var(--muted);
+    }
+    .dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.online { background: var(--real); box-shadow: 0 0 6px var(--real); }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="logo">News<span>Verify</span></div>
+    <div class="badge">NLP · ML · v1.0</div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="hero-label">AI-Powered Analysis</div>
+    <h1>Is this news <em>real</em><br>or fabricated?</h1>
+    <p>Paste any news article below. Our machine-learning model analyses linguistic patterns to detect misinformation instantly.</p>
+  </section>
+
+  <!-- Card -->
+  <section class="card">
+    <div class="card-inner">
+      <label class="input-label" for="newsInput">Paste news article text</label>
+      <textarea
+        id="newsInput"
+        placeholder="Paste the full news article here — headline, body, everything you have. The more text, the more accurate the analysis..."
+      ></textarea>
+      <div class="char-count"><span id="charCount">0</span> characters</div>
+
+      <div class="btn-row">
+        <button class="btn-analyze" id="analyzeBtn" onclick="analyze()">
+          ⟶ &nbsp; Analyze Article
+        </button>
+        <button class="btn-clear" onclick="clearAll()">Clear</button>
+      </div>
+
+      <!-- Loader -->
+      <div id="loader">
+        <div class="spinner"></div>
+        ANALYZING...
+      </div>
+
+      <!-- Error -->
+      <div id="error"></div>
+
+      <!-- Result -->
+      <div id="result">
+        <div class="result-verdict" id="verdictBanner">
+          <div class="verdict-icon" id="verdictIcon"></div>
+          <div class="verdict-text">
+            <h2 id="verdictTitle"></h2>
+            <span id="verdictConf"></span>
+          </div>
+        </div>
+        <div class="prob-grid">
+          <div class="prob-card real">
+            <div class="prob-card-label">Real probability</div>
+            <div class="prob-value" id="realPct">0%</div>
+            <div class="bar-track"><div class="bar-fill" id="realBar" style="width:0%"></div></div>
+          </div>
+          <div class="prob-card fake">
+            <div class="prob-card-label">Fake probability</div>
+            <div class="prob-value" id="fakePct">0%</div>
+            <div class="bar-track"><div class="bar-fill" id="fakeBar" style="width:0%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="steps">
+    <div class="section-title">How it works</div>
+    <div class="steps-grid">
+      <div class="step">
+        <div class="step-num">01</div>
+        <h3>Text Cleaning</h3>
+        <p>Stopwords removed, stemming applied, punctuation stripped.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">02</div>
+        <h3>TF-IDF Vectorization</h3>
+        <p>Article converted to a 5,000-feature numerical vector.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">03</div>
+        <h3>ML Classification</h3>
+        <p>Logistic Regression model predicts Fake or Real.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">04</div>
+        <h3>Confidence Score</h3>
+        <p>Probability breakdown returned for both categories.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <p>© 2025 NewsVerify — Fake News Detection System · ML Final Year Project</p>
+    <div class="status-dot">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">Checking server...</span>
+    </div>
+  </footer>
+
+  <script>
+    const API = 'http://127.0.0.1:5001';
+
+    // ── Character counter ───────────────────────────────────────
+    document.getElementById('newsInput').addEventListener('input', function() {
+      document.getElementById('charCount').textContent = this.value.length;
+    });
+
+    // ── Server status check ─────────────────────────────────────
+    async function checkStatus() {
+      try {
+        const r = await fetch(`${API}/status`);
+        const d = await r.json();
+        const dot  = document.getElementById('statusDot');
+        const txt  = document.getElementById('statusText');
+        if (d.model_loaded) {
+          dot.className = 'dot online';
+          txt.textContent = 'Server online · Model ready';
+        } else {
+          dot.className = 'dot';
+          txt.style.color = '#f5c842';
+          txt.textContent = 'Server online · Model not trained yet';
+        }
+      } catch {
+        document.getElementById('statusText').textContent = 'Server offline — start Flask server';
+      }
+    }
+    checkStatus();
+
+    // ── Analyze ─────────────────────────────────────────────────
+    async function analyze() {
+      const text = document.getElementById('newsInput').value.trim();
+      if (!text) { showError('Please paste a news article first.'); return; }
+      if (text.length < 30) { showError('Text is too short. Paste a full article for accurate results.'); return; }
+
+      hideError(); hideResult();
+      showLoader(true);
+      document.getElementById('analyzeBtn').disabled = true;
+
+      try {
+        const res = await fetch(`${API}/predict`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || 'Server error');
+        }
+
+        const data = await res.json();
+        showResult(data);
+      } catch (e) {
+        showError(`Error: ${e.message}. Make sure the Flask server is running on port 5000.`);
+      } finally {
+        showLoader(false);
+        document.getElementById('analyzeBtn').disabled = false;
+      }
+    }
+
+    function showResult(d) {
+      const isReal = d.label === 1;
+      const banner = document.getElementById('verdictBanner');
+      banner.className = `result-verdict ${isReal ? 'real' : 'fake'}`;
+      document.getElementById('verdictIcon').textContent = isReal ? '✔' : '✘';
+      document.getElementById('verdictTitle').textContent = d.prediction;
+      document.getElementById('verdictConf').textContent = `Confidence: ${d.confidence}%`;
+
+      document.getElementById('realPct').textContent = d.real_probability + '%';
+      document.getElementById('fakePct').textContent = d.fake_probability + '%';
+
+      // Animate bars after tiny delay
+      setTimeout(() => {
+        document.getElementById('realBar').style.width = d.real_probability + '%';
+        document.getElementById('fakeBar').style.width = d.fake_probability + '%';
+      }, 50);
+
+      document.getElementById('result').style.display = 'block';
+      document.getElementById('result').getBoundingClientRect(); // force reflow
+    }
+
+    function clearAll() {
+      document.getElementById('newsInput').value = '';
+      document.getElementById('charCount').textContent = '0';
+      hideResult(); hideError();
+    }
+
+    function showLoader(show) {
+      document.getElementById('loader').style.display = show ? 'block' : 'none';
+    }
+    function hideResult() {
+      document.getElementById('result').style.display = 'none';
+      document.getElementById('realBar').style.width = '0%';
+      document.getElementById('fakeBar').style.width = '0%';
+    }
+    function showError(msg) {
+      const el = document.getElementById('error');
+      el.textContent = '⚠ ' + msg;
+      el.style.display = 'block';
+    }
+    function hideError() {
+      document.getElementById('error').style.display = 'none';
+    }
+  </script>
+</body>
+</html>
